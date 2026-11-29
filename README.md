@@ -49,6 +49,17 @@ again [flags] -- <command>
 * `-v, --verbosity` : Logging level: `silent`, `normal`, or `verbose`.
 * `-h, --help` : Show help information.
 
+### Exit Status
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The batch ran to the end. This does not depend on whether the commands succeeded. |
+| `1` | Invalid arguments or an internal error. |
+| `130` | Interrupted by `SIGINT` (Ctrl+C), or the TUI was quit before the last run finished. |
+| `143` | Interrupted by `SIGTERM`. |
+
+An interrupted batch never exits `0`, in every output mode. `json` still prints the results collected so far. Quitting the TUI after the last run has finished exits `0`.
+
 ---
 
 ## 📊 Output Modes

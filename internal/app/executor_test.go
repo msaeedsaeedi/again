@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/msaeedsaeedi/again/internal/domain"
 	"github.com/msaeedsaeedi/again/internal/infra"
@@ -96,5 +99,76 @@ func TestJSONLStreamsEachRunAsItCompletes(t *testing.T) {
 func TestGetFormatterJSONL(t *testing.T) {
 	if _, ok := getFormatter(&domain.RunConfig{Format: domain.FormatJSONL}).(*ui.JSONLFormatter); !ok {
 		t.Fatal("getFormatter did not return a JSONLFormatter for jsonl")
+	}
+}
+
+// countingHandler records how the executor drives a ResultHandler.
+type countingHandler struct {
+	completed int
+	finished  int
+}
+
+func (h *countingHandler) OnStart(int)                              {}
+func (h *countingHandler) OnComplete(domain.RunResult)              { h.completed++ }
+func (h *countingHandler) OnFinish()                                { h.finished++ }
+func (h *countingHandler) GetOutputWriters() (io.Writer, io.Writer) { return nil, nil }
+
+func TestExecuteReportsCancellation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+
+	tests := []struct {
+		name          string
+		times         int
+		cancelAfter   time.Duration // 0 cancels before Execute starts
+		wantCompleted int
+	}{
+		{name: "before the first run", times: 3, cancelAfter: 0, wantCompleted: 0},
+		{name: "during a middle run", times: 3, cancelAfter: 150 * time.Millisecond, wantCompleted: 1},
+		{name: "during the last run", times: 1, cancelAfter: 150 * time.Millisecond, wantCompleted: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.cancelAfter == 0 {
+				cancel()
+			} else {
+				time.AfterFunc(tt.cancelAfter, cancel)
+			}
+
+			handler := &countingHandler{}
+			cfg := &domain.RunConfig{Command: []string{"sleep 5"}, Times: tt.times}
+
+			err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(ctx, cfg, handler)
+
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Execute returned %v, want context.Canceled", err)
+			}
+			if handler.finished != 1 {
+				t.Errorf("OnFinish called %d times, want 1", handler.finished)
+			}
+			if handler.completed != tt.wantCompleted {
+				t.Errorf("OnComplete called %d times, want %d", handler.completed, tt.wantCompleted)
+			}
+		})
+	}
+}
+
+func TestExecuteReturnsNilWhenNotCancelled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+
+	handler := &countingHandler{}
+	cfg := &domain.RunConfig{Command: []string{"true"}, Times: 2}
+
+	if err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(context.Background(), cfg, handler); err != nil {
+		t.Fatalf("Execute returned %v, want nil", err)
+	}
+	if handler.completed != 2 || handler.finished != 1 {
+		t.Errorf("completed=%d finished=%d, want 2 and 1", handler.completed, handler.finished)
 	}
 }

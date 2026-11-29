@@ -49,8 +49,12 @@ func (e *SequentialExecutor) Execute(ctx context.Context, cfg *domain.RunConfig,
 		handler.OnComplete(result)
 	}
 
+	// A cancellation that interrupted the final run is not seen by the check at
+	// the top of the loop, so report it here. Read it before OnFinish, which
+	// can be slow, so a signal that arrives later does not fail a finished batch.
+	err := ctx.Err()
 	handler.OnFinish()
-	return nil
+	return err
 }
 
 func NewExecutor(cfg *domain.RunConfig, runner *infra.CommandRunner) Executor {

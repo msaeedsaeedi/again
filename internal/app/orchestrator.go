@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
@@ -61,15 +60,11 @@ func (o *Orchestrator) executeTUI(ctx context.Context, executor Executor, cfg *d
 		return err
 	}
 
-	// Start executor
+	// Start executor. A cancellation is returned, not swallowed, so quitting the
+	// TUI before the batch finishes is reported like any other interruption.
+	// Quitting after the last run finished returns nil: the executor is done.
 	g.Go(func() error {
-		if err := executor.Execute(gctx, cfg, tui); err != nil {
-			if errors.Is(err, context.Canceled) {
-				return nil
-			}
-			return err
-		}
-		return nil
+		return executor.Execute(gctx, cfg, tui)
 	})
 
 	if err := g.Wait(); err != nil {

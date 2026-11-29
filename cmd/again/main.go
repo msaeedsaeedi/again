@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -40,18 +41,52 @@ func buildRunConfig(command []string, opts *options) *domain.RunConfig {
 	return cfg
 }
 
+// exitError asks main to exit with code without printing an error or usage.
+type exitError struct{ code int }
+
+func (e *exitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+
+// signalCause is the cancellation cause recorded when a signal stops the batch.
+type signalCause struct{ sig os.Signal }
+
+func (c signalCause) Error() string { return "received signal " + c.sig.String() }
+
+// cancelExitCode follows the shell convention of 128 plus the signal number:
+// 130 for SIGINT and 143 for SIGTERM. A cancellation without a signal, such as
+// quitting the TUI before the batch finishes, exits 130 like Ctrl+C.
+func cancelExitCode(ctx context.Context) int {
+	var cause signalCause
+	if errors.As(context.Cause(ctx), &cause) {
+		if sig, ok := cause.sig.(syscall.Signal); ok {
+			return 128 + int(sig)
+		}
+	}
+	return 128 + int(syscall.SIGINT)
+}
+
 func run(args []string, opts *options) error {
 	command := parseCommand(args)
 	cfg := buildRunConfig(command, opts)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	go func() {
+		select {
+		case sig := <-sigs:
+			cancel(signalCause{sig})
+		case <-ctx.Done():
+		}
+	}()
 
 	orchestrator := app.NewOrchestrator()
 	if err := orchestrator.Execute(ctx, cfg); err != nil {
-		if err == context.Canceled {
+		if errors.Is(err, context.Canceled) {
 			println("\n\nExecution cancelled")
-			return nil
+			return &exitError{code: cancelExitCode(ctx)}
 		}
 		return err
 	}
@@ -84,6 +119,10 @@ func main() {
 	opts := &options{}
 	rootCmd := newRootCmd(opts)
 	if err := rootCmd.Execute(); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			os.Exit(ee.code)
+		}
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		fmt.Fprintln(os.Stderr)
 		rootCmd.Usage()
