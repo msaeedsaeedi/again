@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -113,6 +115,32 @@ func (h *countingHandler) OnComplete(domain.RunResult)              { h.complete
 func (h *countingHandler) OnFinish()                                { h.finished++ }
 func (h *countingHandler) GetOutputWriters() (io.Writer, io.Writer) { return nil, nil }
 
+// slowFromRun returns a shell command that finishes immediately until run
+// number n, then signals that it started and sleeps. The returned path exists
+// once the slow run is running, so tests cancel at a known point.
+func slowFromRun(t *testing.T, n int) (command, started string) {
+	t.Helper()
+	dir := t.TempDir()
+	counter, started := dir+"/counter", dir+"/started"
+	command = fmt.Sprintf(
+		`echo x >> '%s'; if [ "$(wc -l < '%s' | tr -d ' ')" -ge %d ]; then touch '%s'; sleep 5; fi`,
+		counter, counter, n, started)
+	return command, started
+}
+
+// cancelOnceExists cancels ctx as soon as path exists, or after a timeout so a
+// broken test fails instead of hanging.
+func cancelOnceExists(path string, cancel context.CancelFunc) {
+	go func() {
+		defer cancel()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(path); err == nil {
+				return
+			}
+		}
+	}()
+}
+
 func TestExecuteReportsCancellation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX shell command")
@@ -121,26 +149,31 @@ func TestExecuteReportsCancellation(t *testing.T) {
 	tests := []struct {
 		name          string
 		times         int
-		cancelAfter   time.Duration // 0 cancels before Execute starts
+		slowFrom      int // first run that sleeps; 0 cancels before Execute starts
 		wantCompleted int
 	}{
-		{name: "before the first run", times: 3, cancelAfter: 0, wantCompleted: 0},
-		{name: "during a middle run", times: 3, cancelAfter: 150 * time.Millisecond, wantCompleted: 1},
-		{name: "during the last run", times: 1, cancelAfter: 150 * time.Millisecond, wantCompleted: 1},
+		{name: "before the first run", times: 3, slowFrom: 0, wantCompleted: 0},
+		{name: "during the first run", times: 3, slowFrom: 1, wantCompleted: 1},
+		{name: "during a middle run", times: 3, slowFrom: 2, wantCompleted: 2},
+		{name: "during the last run", times: 3, slowFrom: 3, wantCompleted: 3},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			if tt.cancelAfter == 0 {
+
+			command := "true"
+			if tt.slowFrom == 0 {
 				cancel()
 			} else {
-				time.AfterFunc(tt.cancelAfter, cancel)
+				var started string
+				command, started = slowFromRun(t, tt.slowFrom)
+				cancelOnceExists(started, cancel)
 			}
 
 			handler := &countingHandler{}
-			cfg := &domain.RunConfig{Command: []string{"sleep 5"}, Times: tt.times}
+			cfg := &domain.RunConfig{Command: []string{command}, Times: tt.times}
 
 			err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(ctx, cfg, handler)
 
@@ -154,6 +187,101 @@ func TestExecuteReportsCancellation(t *testing.T) {
 				t.Errorf("OnComplete called %d times, want %d", handler.completed, tt.wantCompleted)
 			}
 		})
+	}
+}
+
+// captureStdout returns what fn writes to os.Stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = orig }()
+
+	out := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		out <- string(b)
+	}()
+
+	fn()
+	w.Close()
+	return <-out
+}
+
+func TestExecuteCancelledJSONPrintsCollectedResults(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+
+	// Run 1 finishes, run 2 is cancelled mid-flight, run 3 never starts.
+	command, started := slowFromRun(t, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelOnceExists(started, cancel)
+
+	cfg := &domain.RunConfig{Command: []string{command}, Times: 3, Format: domain.FormatJSON}
+
+	var err error
+	out := captureStdout(t, func() {
+		err = NewSequentialExecutor(infra.NewCommandRunner()).Execute(ctx, cfg, ui.NewJSONFormatter(cfg))
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Execute returned %v, want context.Canceled", err)
+	}
+	var got struct {
+		Results []ui.ResultJSON `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("output is not valid JSON: %v: %q", err, out)
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("got %d results, want 2: %+v", len(got.Results), got.Results)
+	}
+	if first := got.Results[0]; first.ID != 1 || !first.Success {
+		t.Errorf("run 1 = %+v, want a successful run", first)
+	}
+	if second := got.Results[1]; second.ID != 2 || second.Success || second.Error != "cancelled" {
+		t.Errorf("run 2 = %+v, want a cancelled run", second)
+	}
+}
+
+func TestExecuteCancelledJSONLKeepsCompletedRecords(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+
+	// Run 1 finishes, run 2 is cancelled mid-flight, run 3 never starts.
+	command, started := slowFromRun(t, 2)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelOnceExists(started, cancel)
+
+	out := &syncBuffer{}
+	cfg := &domain.RunConfig{Command: []string{command}, Times: 3, Format: domain.FormatJSONL}
+
+	err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(ctx, cfg, ui.NewJSONLFormatter(out))
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Execute returned %v, want context.Canceled", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2: %q", len(lines), out.String())
+	}
+	for i, line := range lines {
+		var rec ui.RunRecordJSONL
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("line %d is not valid JSON: %v: %q", i+1, err, line)
+		}
+		cancelled := i == 1
+		if rec.Type != ui.RecordTypeRun || rec.ID != i+1 || rec.Success == cancelled || (rec.Error == "cancelled") != cancelled {
+			t.Errorf("line %d: unexpected record %+v", i+1, rec)
+		}
 	}
 }
 

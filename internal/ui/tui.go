@@ -51,6 +51,7 @@ type TUIFormatter struct {
 	runID   int64
 	ready   chan struct{}
 	once    sync.Once
+	opts    []tea.ProgramOption
 }
 
 type startMsg struct{ runID int }
@@ -124,8 +125,10 @@ func NewModel(cfg *domain.RunConfig) *Model {
 	}
 }
 
-func NewTUIFormatter(cfg *domain.RunConfig) *TUIFormatter {
-	return &TUIFormatter{model: NewModel(cfg), ready: make(chan struct{})}
+// NewTUIFormatter returns a TUI formatter. Extra opts are applied after the
+// defaults, so tests can supply input and output instead of a terminal.
+func NewTUIFormatter(cfg *domain.RunConfig, opts ...tea.ProgramOption) *TUIFormatter {
+	return &TUIFormatter{model: NewModel(cfg), ready: make(chan struct{}), opts: opts}
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -521,6 +524,7 @@ func (f *TUIFormatter) Run(ctx context.Context) error {
 	if ctx != nil {
 		opts = append(opts, tea.WithContext(ctx))
 	}
+	opts = append(opts, f.opts...)
 
 	f.program = tea.NewProgram(f.model, opts...)
 	f.once.Do(func() { close(f.ready) })
