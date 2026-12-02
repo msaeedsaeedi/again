@@ -1,5 +1,7 @@
 # again - <sub><sup>`v0.1.0-beta`</sup></sub>
 
+[![CI](https://github.com/msaeedsaeedi/again/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/msaeedsaeedi/again/actions/workflows/ci.yml)
+
 **again** is a high-performance CLI utility designed to execute commands repeatedly while providing a rich, interactive Terminal User Interface (TUI). Perfect for debugging flaky tests, benchmarking scripts, or stress-testing local services.
 
 ---
