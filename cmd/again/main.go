@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "1.0.0"
+const version = "1.0.1"
 
 // exitStoppedEarly is the exit status when --stop-on-error ends the batch
 // after a failed run.
