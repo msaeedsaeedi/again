@@ -74,7 +74,7 @@ jobs:
             os="${target%/*}"
             arch="${target#*/}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -ldflags='-s -w' -o "dist/again-v0.0.0-ci-$os-$arch" ./cmd/again
+              go build -trimpath -ldflags='-s -w' -o "dist/again-v0.0.0-$os-$arch" ./cmd/again
           done
           node packaging/npm/build.mjs --version 0.0.0 --dist dist --out out/npm
           python3 packaging/pypi/build_wheel.py --version 0.0.0 --dist dist --out out/pypi
