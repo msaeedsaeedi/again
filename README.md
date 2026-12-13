@@ -1,6 +1,10 @@
-# again - <sub><sup>`v1.0.0`</sup></sub>
+# again - <sub><sup>`v1.0.1`</sup></sub>
 
 [![CI](https://github.com/msaeedsaeedi/again/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/msaeedsaeedi/again/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/msaeedsaeedi/again)](https://github.com/msaeedsaeedi/again/releases)
+[![npm](https://img.shields.io/npm/v/again-cli)](https://www.npmjs.com/package/again-cli)
+[![PyPI](https://img.shields.io/pypi/v/again-cli)](https://pypi.org/project/again-cli/)
+[![License: MIT](https://img.shields.io/github/license/msaeedsaeedi/again)](LICENSE)
 
 **again** is a high-performance CLI utility designed to execute commands repeatedly while providing a rich, interactive Terminal User Interface (TUI). Perfect for debugging flaky tests, benchmarking scripts, or stress-testing local services.
 

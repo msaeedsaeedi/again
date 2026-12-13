@@ -3,7 +3,7 @@
 # with `pip wheel` (there is no binary in the source tree).
 [project]
 name = "again-cli"
-version = "1.0.0"
+version = "1.0.1"
 description = "Run a command many times with a live TUI, JSON, JSONL, or raw output"
 readme = "README.md"
 license = { text = "MIT" }
