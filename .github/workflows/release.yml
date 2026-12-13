@@ -118,7 +118,9 @@ jobs:
 
   publish:
     name: Publish
-    needs: [prepare, build]
+    # packages must succeed first. Otherwise a failed packages job would leave
+    # the GitHub release created, and a rerun would skip every job.
+    needs: [prepare, build, packages]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job with write access. It does not check out or run repository code.

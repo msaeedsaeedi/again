@@ -12,9 +12,9 @@
 
 * **Interactive TUI:** Real-time dashboard powered by [Bubble Tea](https://github.com/charmbracelet/bubbletea) with live output streaming and history navigation.
 * **Flexible Outputs:** Support for `TUI`, `JSON` (for automation), `JSONL` (streaming, one record per line), and `Raw` (standard stdout) formats.
-* **Built for Reliability:** Sequential execution with output size protection to prevent resource exhaustion.
+* **Built for Reliability:** Sequential by default, or parallel with `-j`, with output size protection to prevent resource exhaustion.
 * **Intuitive Controls:** Navigation via arrows/page keys and graceful cancellation with `Ctrl+C`.
-* **Cross-Platform:** Native support for Linux, macOS, and Windows.
+* **Cross-Platform:** Native support for Linux and macOS. Windows is not supported yet.
 
 ## 🚀 Installation
 
@@ -128,6 +128,8 @@ Ideal for CI/CD pipelines and scripting.
 }
 
 ```
+
+A run that is cancelled (Ctrl+C, SIGTERM, or quitting the TUI mid-batch) or that hits `--timeout` is reported as `"success": false` and counted in `failed`. Its `exit_code` is `-1`, and `error` says `cancelled` or `timeout: command exceeded <limit>`.
 
 Results are sorted by `id`, even with `--jobs`. Output that is not valid UTF-8 is shown with invalid bytes replaced, and `stdout_base64` / `stderr_base64` hold the exact bytes when present.
 

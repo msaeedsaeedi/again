@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -361,7 +362,7 @@ func (m *Model) renderMainPanel(width, height int) string {
 	main.WriteString(styleBoldWhite.Render(fmt.Sprintf("RUN DETAILS: #%03d", run.id)))
 	main.WriteString("\n\n")
 
-	m.renderCommandSection(&main)
+	m.renderCommandSection(&main, width)
 	m.renderStatusSection(&main, run)
 	m.renderDurationSection(&main, run)
 	m.renderLogsSection(&main, run, width, height)
@@ -369,9 +370,10 @@ func (m *Model) renderMainPanel(width, height int) string {
 	return styleMain.Width(width).Height(height).Render(main.String())
 }
 
-func (m *Model) renderCommandSection(w *strings.Builder) {
+func (m *Model) renderCommandSection(w *strings.Builder, width int) {
 	w.WriteString(styleBoldWhite.Render("Command"))
-	fmt.Fprintf(w, "\n  > %s\n\n", strings.Join(m.cfg.Command, " "))
+	command := truncateLine("  > "+strings.Join(m.cfg.Command, " "), logLineWidth(width))
+	fmt.Fprintf(w, "\n%s\n\n", command)
 }
 
 func (m *Model) renderStatusSection(w *strings.Builder, run runState) {
@@ -499,6 +501,7 @@ func (m *Model) appendLog(msg streamMsg) {
 	timestamp := time.Now()
 
 	for _, line := range lines {
+		line = sanitizeLogLine(line)
 		if line == "" {
 			continue
 		}
@@ -587,6 +590,24 @@ func logLineWidth(panelWidth int) int {
 // truncateLine cuts a styled line to width visible cells.
 func truncateLine(line string, width int) string {
 	return ansi.Truncate(line, width, "…")
+}
+
+var (
+	// OSC sequences, such as window titles, and CSI sequences other than SGR
+	// (colours and styles), which the TUI cannot show. SGR is kept.
+	oscPattern     = regexp.MustCompile("\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)")
+	nonSGRCSI      = regexp.MustCompile(`\x1b\[[0-9;?]*[A-LN-Za-ln-z]`)
+	controlPattern = regexp.MustCompile(`[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f]|\r`)
+)
+
+// sanitizeLogLine makes child output safe to draw in the TUI. A carriage
+// return or clear-screen sequence would otherwise move the cursor and corrupt
+// the frame. Colours (SGR) are kept, and tabs become spaces.
+func sanitizeLogLine(line string) string {
+	line = oscPattern.ReplaceAllString(line, "")
+	line = nonSGRCSI.ReplaceAllString(line, "")
+	line = controlPattern.ReplaceAllString(line, "")
+	return strings.ReplaceAll(line, "\t", "    ")
 }
 
 // trimResultForSummary keeps the fields the summary needs.

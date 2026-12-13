@@ -91,3 +91,23 @@ func TestPageUpMovesFromEnd(t *testing.T) {
 		t.Errorf("after page up scrollOffset = %d, want %d", m.scrollOffset, before-10)
 	}
 }
+
+func TestSanitizeLogLine(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{name: "plain text unchanged", in: "hello", want: "hello"},
+		{name: "carriage return removed", in: "aaaa\rBB", want: "aaaaBB"},
+		{name: "clear screen removed", in: "\x1b[2Jclear", want: "clear"},
+		{name: "cursor movement removed", in: "\x1b[1;1Hx", want: "x"},
+		{name: "window title removed", in: "\x1b]0;title\x07after", want: "after"},
+		{name: "SGR colours kept", in: "\x1b[31mred\x1b[0m", want: "\x1b[31mred\x1b[0m"},
+		{name: "tab expanded", in: "a\tb", want: "a    b"},
+		{name: "bell removed", in: "ding\x07", want: "ding"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sanitizeLogLine(tt.in); got != tt.want {
+				t.Errorf("sanitizeLogLine(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

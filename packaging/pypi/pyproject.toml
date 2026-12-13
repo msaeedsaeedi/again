@@ -1,4 +1,4 @@
-# Metadata for the again-cli wheels. scripts/build_wheel.py builds one wheel
+# Metadata for the again-cli wheels. packaging/pypi/build_wheel.py builds one wheel
 # per platform, each with its own binary, so this file is not built directly
 # with `pip wheel` (there is no binary in the source tree).
 [project]
