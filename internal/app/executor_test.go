@@ -37,6 +37,19 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// runRecordLines returns the jsonl lines of run records, leaving out the
+// final summary record, so tests can check the runs themselves.
+func runRecordLines(out string) []string {
+	var runs []string
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		if strings.Contains(line, `"type":"summary"`) {
+			continue
+		}
+		runs = append(runs, line)
+	}
+	return runs
+}
+
 // recordingHandler wraps a handler and snapshots the output written so far
 // whenever a run starts.
 type recordingHandler struct {
@@ -78,7 +91,7 @@ func TestJSONLStreamsEachRunAsItCompletes(t *testing.T) {
 		t.Fatalf("before run %d started, got %d lines, want %d: %q", times, n, times-1, before)
 	}
 
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	lines := runRecordLines(out.String())
 	if len(lines) != times {
 		t.Fatalf("got %d lines, want %d: %q", len(lines), times, out.String())
 	}
@@ -110,10 +123,10 @@ type countingHandler struct {
 	finished  int
 }
 
-func (h *countingHandler) OnStart(int)                              {}
-func (h *countingHandler) OnComplete(domain.RunResult)              { h.completed++ }
-func (h *countingHandler) OnFinish()                                { h.finished++ }
-func (h *countingHandler) GetOutputWriters() (io.Writer, io.Writer) { return nil, nil }
+func (h *countingHandler) OnStart(int)                                 {}
+func (h *countingHandler) OnComplete(domain.RunResult)                 { h.completed++ }
+func (h *countingHandler) OnFinish()                                   { h.finished++ }
+func (h *countingHandler) GetOutputWriters(int) (io.Writer, io.Writer) { return nil, nil }
 
 // slowFromRun returns a shell command that finishes immediately until run
 // number n, then signals that it started and sleeps. The returned path exists
@@ -269,9 +282,9 @@ func TestExecuteCancelledJSONLKeepsCompletedRecords(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Execute returned %v, want context.Canceled", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	lines := runRecordLines(out.String())
 	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want 2: %q", len(lines), out.String())
+		t.Fatalf("got %d run lines, want 2: %q", len(lines), out.String())
 	}
 	for i, line := range lines {
 		var rec ui.RunRecordJSONL
@@ -298,5 +311,104 @@ func TestExecuteReturnsNilWhenNotCancelled(t *testing.T) {
 	}
 	if handler.completed != 2 || handler.finished != 1 {
 		t.Errorf("completed=%d finished=%d, want 2 and 1", handler.completed, handler.finished)
+	}
+}
+
+// collectHandler records every result, safe for concurrent runs.
+type collectHandler struct {
+	mu        sync.Mutex
+	completed []domain.RunResult
+	finished  int
+}
+
+func (h *collectHandler) OnStart(int) {}
+func (h *collectHandler) OnComplete(r domain.RunResult) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.completed = append(h.completed, r)
+}
+func (h *collectHandler) OnFinish() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.finished++
+}
+func (h *collectHandler) GetOutputWriters(int) (io.Writer, io.Writer) { return nil, nil }
+
+func TestParallelRunsEveryRunOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+	const times = 12
+	h := &collectHandler{}
+	cfg := &domain.RunConfig{Command: []string{"sleep 0.05"}, Times: times, Jobs: 4}
+
+	if err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(context.Background(), cfg, h); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	seen := map[int]int{}
+	for _, r := range h.completed {
+		seen[r.ID]++
+	}
+	if len(h.completed) != times || len(seen) != times {
+		t.Fatalf("got %d completions covering %d ids, want %d each once", len(h.completed), len(seen), times)
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("run %d completed %d times", id, n)
+		}
+	}
+	if h.finished != 1 {
+		t.Errorf("OnFinish called %d times, want 1", h.finished)
+	}
+}
+
+func TestParallelRunsOverlap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+	h := &collectHandler{}
+	cfg := &domain.RunConfig{Command: []string{"sleep 0.5"}, Times: 4, Jobs: 4}
+
+	start := time.Now()
+	if err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(context.Background(), cfg, h); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+		t.Errorf("4 runs of 0.5s with 4 jobs took %v; they did not overlap", elapsed)
+	}
+}
+
+func TestStopOnErrorEndsBatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+	h := &collectHandler{}
+	// Every run fails, so with one job exactly one run should happen.
+	cfg := &domain.RunConfig{Command: []string{"exit 1"}, Times: 5, Jobs: 1, StopOnError: true}
+
+	err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(context.Background(), cfg, h)
+	if !errors.Is(err, ErrStoppedEarly) {
+		t.Fatalf("Execute returned %v, want ErrStoppedEarly", err)
+	}
+	if len(h.completed) != 1 {
+		t.Errorf("got %d runs, want 1", len(h.completed))
+	}
+	if h.finished != 1 {
+		t.Errorf("OnFinish called %d times, want 1", h.finished)
+	}
+}
+
+func TestWithoutStopOnErrorAllRunsHappen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell command")
+	}
+	h := &collectHandler{}
+	cfg := &domain.RunConfig{Command: []string{"exit 1"}, Times: 3}
+
+	if err := NewSequentialExecutor(infra.NewCommandRunner()).Execute(context.Background(), cfg, h); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if len(h.completed) != 3 {
+		t.Errorf("got %d runs, want 3", len(h.completed))
 	}
 }

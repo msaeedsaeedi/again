@@ -76,7 +76,7 @@ func (o *Orchestrator) executeTUI(ctx context.Context, executor Executor, cfg *d
 func getFormatter(cfg *domain.RunConfig) ResultHandler {
 	switch cfg.Format {
 	case domain.FormatRaw:
-		return ui.NewRawFormatter()
+		return ui.NewRawFormatter(cfg)
 	case domain.FormatJSON:
 		return ui.NewJSONFormatter(cfg)
 	case domain.FormatJSONL:

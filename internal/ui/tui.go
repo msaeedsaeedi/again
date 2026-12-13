@@ -7,11 +7,11 @@ import (
 	"io"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/msaeedsaeedi/again/internal/domain"
 )
 
@@ -48,7 +48,6 @@ var (
 type TUIFormatter struct {
 	model   *Model
 	program *tea.Program
-	runID   int64
 	ready   chan struct{}
 	once    sync.Once
 	opts    []tea.ProgramOption
@@ -96,6 +95,7 @@ type Model struct {
 	width               int
 	height              int
 	runs                []runState
+	results             []domain.RunResult // Trimmed results of finished runs, for the summary.
 	selectedRun         int
 	runLogs             map[int][]logLine // Per-run log storage
 	maxLinesPerRun      int               // Max lines per individual run
@@ -171,6 +171,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
+		m.results = append(m.results, trimResultForSummary(msg.result))
 		m.mu.Unlock()
 
 	case streamMsg:
@@ -363,7 +364,7 @@ func (m *Model) renderMainPanel(width, height int) string {
 	m.renderCommandSection(&main)
 	m.renderStatusSection(&main, run)
 	m.renderDurationSection(&main, run)
-	m.renderLogsSection(&main, run, height)
+	m.renderLogsSection(&main, run, width, height)
 
 	return styleMain.Width(width).Height(height).Render(main.String())
 }
@@ -413,7 +414,7 @@ func (m *Model) renderDurationSection(w *strings.Builder, run runState) {
 	}
 }
 
-func (m *Model) renderLogsSection(w *strings.Builder, run runState, contentHeight int) {
+func (m *Model) renderLogsSection(w *strings.Builder, run runState, width, contentHeight int) {
 	w.WriteString(styleBoldWhite.Render("OUTPUT LOGS"))
 	w.WriteString("\n")
 
@@ -432,12 +433,17 @@ func (m *Model) renderLogsSection(w *strings.Builder, run runState, contentHeigh
 	}
 
 	start := max(0, min(m.scrollOffset, totalLogLines-logAreaHeight))
+	// Store the clamped offset, so scrolling starts from what is on screen.
+	// Otherwise page up after "end" would need many presses to move at all.
+	m.scrollOffset = start
 	end := min(totalLogLines, start+logAreaHeight)
 
-	// Always render exactly logAreaHeight lines to prevent layout shift
+	// Always render exactly logAreaHeight lines to prevent layout shift.
+	// Each line is cut to the panel width, so a long line cannot wrap onto
+	// extra rows and push the layout out of shape.
 	linesRendered := 0
 	for i := start; i < end; i++ {
-		w.WriteString(runLogs[i] + "\n")
+		w.WriteString(truncateLine(runLogs[i], logLineWidth(width)) + "\n")
 		linesRendered++
 	}
 
@@ -460,6 +466,11 @@ func (m *Model) renderFooter(width int) string {
 	stateStr := "Active"
 	if m.finished {
 		stateStr = "Complete"
+	}
+	if m.finished && len(m.results) > 0 {
+		s := domain.Summarize(m.results)
+		stateStr += fmt.Sprintf("  ok %d  fail %d  avg %v  p95 %v",
+			s.Succeeded, s.Failed, s.Avg.Round(time.Microsecond), s.P95.Round(time.Microsecond))
 	}
 	leftSection := styleHelpText.Render(progressStr + " " + stateStr)
 
@@ -545,7 +556,6 @@ func (f *TUIFormatter) WaitReady(ctx context.Context) error {
 }
 
 func (f *TUIFormatter) OnStart(runID int) {
-	atomic.StoreInt64(&f.runID, int64(runID))
 	if f.program != nil {
 		f.program.Send(startMsg{runID: runID})
 	}
@@ -563,10 +573,25 @@ func (f *TUIFormatter) OnFinish() {
 	}
 }
 
-func (f *TUIFormatter) GetOutputWriters() (stdout, stderr io.Writer) {
-	id := int(atomic.LoadInt64(&f.runID))
-	return &tuiWriter{program: f.program, isErr: false, formatter: f, runID: id},
-		&tuiWriter{program: f.program, isErr: true, formatter: f, runID: id}
+func (f *TUIFormatter) GetOutputWriters(runID int) (stdout, stderr io.Writer) {
+	return &tuiWriter{program: f.program, isErr: false, formatter: f, runID: runID},
+		&tuiWriter{program: f.program, isErr: true, formatter: f, runID: runID}
+}
+
+// logLineWidth is the room a log line has inside the main panel: the panel
+// width minus its left padding.
+func logLineWidth(panelWidth int) int {
+	return max(1, panelWidth-4)
+}
+
+// truncateLine cuts a styled line to width visible cells.
+func truncateLine(line string, width int) string {
+	return ansi.Truncate(line, width, "…")
+}
+
+// trimResultForSummary keeps the fields the summary needs.
+func trimResultForSummary(r domain.RunResult) domain.RunResult {
+	return domain.RunResult{ID: r.ID, Success: r.Success, Duration: r.Duration}
 }
 
 func (w *tuiWriter) Write(p []byte) (int, error) {

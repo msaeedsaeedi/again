@@ -6,12 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"time"
 
 	"github.com/msaeedsaeedi/again/internal/domain"
 )
+
+// NestedEnvName is set to "1" in the environment of every command again runs.
+// A nested again sees it and avoids drawing a second TUI on the same terminal.
+const NestedEnvName = "AGAIN_NESTED"
+
+// ioWaitDelay bounds how long a finished command may keep its output pipes
+// open. A background child that inherits stdout would otherwise hold the run
+// open until it exits.
+const ioWaitDelay = 500 * time.Millisecond
 
 type CommandRunner struct{}
 
@@ -42,6 +52,9 @@ func (r *CommandRunner) Run(ctx context.Context, cfg *domain.RunConfig, runID in
 		cmd = exec.Command(cfg.Command[0], cfg.Command[1:]...)
 	}
 
+	cmd.Dir = cfg.WorkDir
+	cmd.Env = append(os.Environ(), NestedEnvName+"=1")
+	cmd.WaitDelay = ioWaitDelay
 	setupProcessGroup(cmd)
 
 	// Limit output buffer size to prevent OOM (10 MB per stream)
@@ -88,6 +101,11 @@ func (r *CommandRunner) Run(ctx context.Context, cfg *domain.RunConfig, runID in
 		killProcess(cmd)
 		err = ctx.Err()
 		<-done
+	}
+	// The command exited, but a background child kept its output open past
+	// ioWaitDelay. The command itself succeeded, so ignore that error.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
 	result.FinishedAt = time.Now()
 	result.Duration = result.FinishedAt.Sub(result.StartedAt)
