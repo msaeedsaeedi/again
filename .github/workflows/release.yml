@@ -169,10 +169,19 @@ jobs:
           # Trusted publishing needs npm 11.5.1 or later. Node on the runner is older.
           npm="npx --yes npm@11.5.2"
           cd packages/npm
+          # A version that is already on npm is skipped, so a rerun after a
+          # manual first publish succeeds.
+          publish() {
+            if $npm view "$1@$version" version >/dev/null 2>&1; then
+              echo "$1@$version is already published; skipping."
+            else
+              $npm publish "$1-$version.tgz" --provenance --access public
+            fi
+          }
           for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
-            $npm publish "again-cli-$platform-$version.tgz" --provenance --access public
+            publish "again-cli-$platform"
           done
-          $npm publish "again-cli-$version.tgz" --provenance --access public
+          publish "again-cli"
 
   publish-pypi:
     name: Publish to PyPI
@@ -193,4 +202,5 @@ jobs:
           "$RUNNER_TEMP/uv/bin/pip" install --quiet uv==0.13.15
       - name: Publish wheels
         run: |
-          "$RUNNER_TEMP/uv/bin/uv" publish --trusted-publishing always packages/pypi/*.whl
+          "$RUNNER_TEMP/uv/bin/uv" publish --trusted-publishing always \
+            --check-url https://pypi.org/simple/ packages/pypi/*.whl
