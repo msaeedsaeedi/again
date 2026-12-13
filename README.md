@@ -17,7 +17,7 @@
 * **Interactive TUI:** Real-time dashboard powered by [Bubble Tea](https://github.com/charmbracelet/bubbletea) with live output streaming and history navigation.
 * **Flexible Outputs:** Support for `TUI`, `JSON` (for automation), `JSONL` (streaming, one record per line), and `Raw` (standard stdout) formats.
 * **Built for Reliability:** Sequential by default, or parallel with `-j`, with output size protection to prevent resource exhaustion.
-* **Intuitive Controls:** Navigation via arrows/page keys and graceful cancellation with `Ctrl+C`.
+* **Intuitive Controls:** Navigation via arrows/page keys, `a` for a detailed analytics popup (press `a` or `esc` to close), and graceful cancellation with `Ctrl+C`.
 * **Cross-Platform:** Native support for Linux and macOS. Windows is not supported yet.
 
 ## 🚀 Installation
