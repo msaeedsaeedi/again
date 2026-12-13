@@ -1,0 +1,26 @@
+# Metadata for the again-cli wheels. scripts/build_wheel.py builds one wheel
+# per platform, each with its own binary, so this file is not built directly
+# with `pip wheel` (there is no binary in the source tree).
+[project]
+name = "again-cli"
+version = "1.0.0"
+description = "Run a command many times with a live TUI, JSON, JSONL, or raw output"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+keywords = ["cli", "repeat", "retry", "benchmark", "flaky", "tui"]
+classifiers = [
+  "Environment :: Console",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Testing",
+  "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/msaeedsaeedi/again"
+Issues = "https://github.com/msaeedsaeedi/again/issues"
+
+[project.scripts]
+again = "again_cli.__main__:main"

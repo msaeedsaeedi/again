@@ -56,6 +56,30 @@ jobs:
       - run: go build ./...
       - run: go test -race -count=1 ./...
 
+  packaging:
+    name: Packaging (npm and PyPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build release-style binaries and packages
+        run: |
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags='-s -w' -o "dist/again-v0.0.0-ci-$os-$arch" ./cmd/again
+          done
+          node packaging/npm/build.mjs --version 0.0.0 --dist dist --out out/npm
+          python3 packaging/pypi/build_wheel.py --version 0.0.0 --dist dist --out out/pypi
+          ls out/npm out/pypi
+
   vulncheck:
     name: Vulnerability check
     runs-on: ubuntu-latest

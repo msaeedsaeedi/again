@@ -18,6 +18,20 @@
 
 ## 🚀 Installation
 
+Pick the option that suits you. Each one installs the same `again` command.
+
+| Method | Command |
+| --- | --- |
+| **npm** (Linux, macOS) | `npm install -g again-cli` or `npx again-cli -- echo hi` |
+| **pip** (Linux, macOS) | `pip install again-cli` |
+| **Go** | `go install github.com/msaeedsaeedi/again/cmd/again@latest` |
+| **Install script** (Linux, macOS) | `curl -fsSL https://raw.githubusercontent.com/msaeedsaeedi/again/master/scripts/install.sh \| sh` |
+| **Release binary** | Download from [GitHub Releases](https://github.com/msaeedsaeedi/again/releases) and check `SHA256SUMS` |
+
+The install script accepts `AGAIN_VERSION=1.0.0` to pick a release and `AGAIN_PREFIX` to choose the install directory.
+
+Windows is not supported yet. Track it in [#15](https://github.com/msaeedsaeedi/again/issues/15).
+
 ### From Source
 
 ```bash

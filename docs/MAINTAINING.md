@@ -20,8 +20,17 @@ Use **Squash and merge**, and check that the title follows the format in [CONTRI
 
 The version in `cmd/again/main.go` is the source of truth.
 
-1. Open a PR that changes `const version` (for example, to `0.2.0`) and the version in the README heading. Title it `chore: release v0.2.0`.
-2. Merge it. The **Release** workflow tests, builds Linux and macOS binaries, writes `SHA256SUMS`, records build provenance, creates the tag and publishes the release.
+1. Open a PR that changes `const version` (for example, to `0.2.0`), the version in the README heading, and `version` in `packaging/pypi/pyproject.toml`. Also set `"version"` in `packaging/npm/again-cli/package.json` (the build script overwrites it, but keep it in step). Title it `chore: release v0.2.0`.
+2. Merge it. The **Release** workflow tests, builds Linux and macOS binaries, writes `SHA256SUMS`, records build provenance, creates the tag and publishes the GitHub release. It then builds the npm and PyPI packages from those binaries and publishes them.
+
+### One-time setup for npm and PyPI
+
+Both registries publish with OIDC trusted publishing, so the workflow stores no tokens.
+
+- **npm**: publish the first version by hand, or let the first run fail and publish it manually, then on npmjs.com open each package (`again-cli`, `again-cli-linux-x64`, `again-cli-linux-arm64`, `again-cli-darwin-x64`, `again-cli-darwin-arm64`), go to **Settings → Trusted publishing**, and add GitHub Actions with repository `msaeedsaeedi/again` and workflow `release.yml`.
+- **PyPI**: create the project `again-cli` (publish the first version by hand, or add a pending trusted publisher on pypi.org for `again-cli`), then add a trusted publisher with repository `msaeedsaeedi/again`, workflow `release.yml`, and environment left empty.
+
+Check each package afterwards with `npm view again-cli` and `pip index versions again-cli`.
 
 Versions with a suffix, such as `0.2.0-beta`, are published as pre-releases. Released versions are skipped. If a run fails, fix the cause and re-run it, or start **Release** manually from `master`.
 
