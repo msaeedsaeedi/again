@@ -21,11 +21,14 @@ const (
 )
 
 type RunConfig struct {
-	Command   []string
-	Times     int
-	Verbosity VerbosityLevel
-	Format    OutputFormat
-	Timeout   time.Duration
+	Command     []string
+	Times       int
+	Verbosity   VerbosityLevel
+	Format      OutputFormat
+	Timeout     time.Duration
+	WorkDir     string
+	Jobs        int
+	StopOnError bool
 }
 
 type RunResult struct {

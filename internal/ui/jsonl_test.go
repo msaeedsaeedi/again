@@ -38,13 +38,14 @@ func TestJSONLFormatterWritesOneLinePerCompletedRun(t *testing.T) {
 	f.OnFinish()
 
 	lines := splitLines(t, buf.String())
-	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want 2: %q", len(lines), buf.String())
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines, want 3 (two runs and a summary): %q", len(lines), buf.String())
 	}
 
 	want := []string{
 		`{"type":"run","id":1,"exit_code":0,"success":true,"duration_ms":7,"stdout":"a\n"}`,
 		`{"type":"run","id":2,"exit_code":1,"success":false,"duration_ms":3,"stderr":"bad","error":"exit status 1"}`,
+		`{"type":"summary","runs":2,"succeeded":1,"failed":1,"min_ms":3,"max_ms":7,"avg_ms":5,"p95_ms":7}`,
 	}
 	for i := range want {
 		if lines[i] != want[i] {

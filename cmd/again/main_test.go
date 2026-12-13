@@ -85,7 +85,7 @@ func runWithSignal(t *testing.T, sig syscall.Signal, times, slowFrom int) error 
 	command, started := slowFromRun(t, slowFrom)
 	done := make(chan error, 1)
 	go func() {
-		done <- run([]string{"--", command}, &options{times: times, format: "raw", verbosity: "normal"})
+		done <- run([]string{command}, &options{times: times, format: "raw", verbosity: "normal"})
 	}()
 
 	waitForFile(t, started)
@@ -132,7 +132,7 @@ func TestRunExitsNonZeroWhenInterrupted(t *testing.T) {
 }
 
 func TestRunSucceedsWithoutInterruption(t *testing.T) {
-	err := run([]string{"--", "true"}, &options{times: 2, format: "raw", verbosity: "normal"})
+	err := run([]string{"true"}, &options{times: 2, format: "raw", verbosity: "normal"})
 	if err != nil {
 		t.Fatalf("run returned %v, want nil", err)
 	}
@@ -235,9 +235,14 @@ func checkCancelledJSON(t *testing.T, stdout string) {
 // checkCancelledJSONL expects one valid record per line: run 1 done, run 2 cancelled.
 func checkCancelledJSONL(t *testing.T, stdout string) {
 	t.Helper()
-	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+		if !strings.Contains(line, `"type":"summary"`) {
+			lines = append(lines, line)
+		}
+	}
 	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want 2: %q", len(lines), stdout)
+		t.Fatalf("got %d run lines, want 2: %q", len(lines), stdout)
 	}
 	var recs [2]ui.RunRecordJSONL
 	for i, line := range lines {

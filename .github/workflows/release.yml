@@ -89,9 +89,38 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  packages:
+    name: Build npm and PyPI packages
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Build packages
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          node packaging/npm/build.mjs --version "$version" --dist dist --out out/npm
+          python3 packaging/pypi/build_wheel.py --version "$version" --dist dist --out out/pypi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: out/
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [prepare, build]
+    # packages must succeed first. Otherwise a failed packages job would leave
+    # the GitHub release created, and a rerun would skip every job.
+    needs: [prepare, build, packages]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job with write access. It does not check out or run repository code.
@@ -116,3 +145,62 @@ jobs:
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$TAG" --generate-notes "${flags[@]}"
+
+  # The jobs below publish with OIDC trusted publishing, so no registry tokens
+  # are stored. They download prebuilt files and run no repository code.
+  publish-npm:
+    name: Publish to npm
+    needs: [prepare, packages, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Publish platform packages, then the main package
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          # Trusted publishing needs npm 11.5.1 or later. Node on the runner is older.
+          npm="npx --yes npm@11.5.2"
+          cd packages/npm
+          # A version that is already on npm is skipped, so a rerun after a
+          # manual first publish succeeds.
+          publish() {
+            if $npm view "$1@$version" version >/dev/null 2>&1; then
+              echo "$1@$version is already published; skipping."
+            else
+              $npm publish "$1-$version.tgz" --provenance --access public
+            fi
+          }
+          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            publish "again-cli-$platform"
+          done
+          publish "again-cli"
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: [prepare, packages, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Install uv
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv"
+          "$RUNNER_TEMP/uv/bin/pip" install --quiet uv==0.13.15
+      - name: Publish wheels
+        run: |
+          "$RUNNER_TEMP/uv/bin/uv" publish --trusted-publishing always \
+            --check-url https://pypi.org/simple/ packages/pypi/*.whl

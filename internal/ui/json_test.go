@@ -77,7 +77,16 @@ func TestJSONFormatterOutputUnchanged(t *testing.T) {
       "stderr": "boom \u003c\u0026\u003e\n",
       "error": "exit status 3"
     }
-  ]
+  ],
+  "summary": {
+    "runs": 2,
+    "succeeded": 1,
+    "failed": 1,
+    "min_ms": 5,
+    "max_ms": 12,
+    "avg_ms": 8.5,
+    "p95_ms": 12
+  }
 }
 `
 	if out != want {

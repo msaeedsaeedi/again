@@ -1,0 +1,24 @@
+{
+  "name": "again-cli",
+  "version": "1.0.0",
+  "description": "Run a command many times with a live TUI, JSON, JSONL, or raw output",
+  "keywords": ["cli", "repeat", "retry", "benchmark", "flaky", "tui"],
+  "homepage": "https://github.com/msaeedsaeedi/again#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/msaeedsaeedi/again.git"
+  },
+  "bugs": {
+    "url": "https://github.com/msaeedsaeedi/again/issues"
+  },
+  "license": "MIT",
+  "bin": {
+    "again": "bin/again.js"
+  },
+  "files": ["bin/again.js", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": ["linux", "darwin"],
+  "optionalDependencies": {}
+}
