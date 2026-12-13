@@ -43,7 +43,26 @@ func Summarize(results []RunResult) Summary {
 	s.Min = durations[0]
 	s.Max = durations[len(durations)-1]
 	s.Avg = total / time.Duration(len(durations))
-	rank := int(math.Ceil(0.95*float64(len(durations)))) - 1
-	s.P95 = durations[max(0, rank)]
+	s.P95 = percentileOf(durations, 95)
 	return s
+}
+
+// Percentile returns the nearest-rank p-th percentile (0 < p <= 100) of the
+// run durations in results. It returns 0 when results is empty.
+func Percentile(results []RunResult, p float64) time.Duration {
+	if len(results) == 0 {
+		return 0
+	}
+	durations := make([]time.Duration, 0, len(results))
+	for _, r := range results {
+		durations = append(durations, r.Duration)
+	}
+	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	return percentileOf(durations, p)
+}
+
+// percentileOf expects durations sorted ascending and non-empty.
+func percentileOf(durations []time.Duration, p float64) time.Duration {
+	rank := int(math.Ceil(p/100*float64(len(durations)))) - 1
+	return durations[max(0, min(rank, len(durations)-1))]
 }

@@ -146,13 +146,15 @@ func TestTUICtrlCDuringBatchExits130(t *testing.T) {
 	}
 }
 
-func TestTUIShowsSummaryFooter(t *testing.T) {
+func TestTUIAnalyticsShowsSummary(t *testing.T) {
 	s := startTTY(t, "-n", "3", "-j", "2", "--", "true")
 	s.pump(2 * time.Second)
+	_, _ = s.ptm.Write([]byte("a"))
+	s.pump(500 * time.Millisecond)
 	_, _ = s.ptm.Write([]byte("q"))
 	s.wait(10 * time.Second)
-	if !strings.Contains(s.screen(), "ok 3") {
-		t.Errorf("footer does not show the summary: %q", s.screen())
+	if !strings.Contains(s.screen(), "Succeeded     3") {
+		t.Errorf("analytics popup does not show the summary: %q", s.screen())
 	}
 }
 
@@ -165,5 +167,23 @@ func TestTUIPageUpReachesTop(t *testing.T) {
 	s.wait(10 * time.Second)
 	if !strings.Contains(s.screen(), "LINE-01") {
 		t.Errorf("home did not show the first line")
+	}
+}
+
+func TestTUIAnalyticsPopupOpensAndCloses(t *testing.T) {
+	s := startTTY(t, "-n", "2", "--", "sh", "-c", "exit 1")
+	s.pump(2 * time.Second)
+
+	_, _ = s.ptm.Write([]byte("a"))
+	s.pump(500 * time.Millisecond)
+	if !strings.Contains(s.screen(), "Analytics") {
+		t.Fatalf("a did not open the analytics popup")
+	}
+
+	_, _ = s.ptm.Write([]byte{0x1b}) // esc
+	s.pump(500 * time.Millisecond)
+	_, _ = s.ptm.Write([]byte("q"))
+	if code := s.wait(10 * time.Second); code != 0 {
+		t.Errorf("exit %d, want 0 after the batch finished", code)
 	}
 }

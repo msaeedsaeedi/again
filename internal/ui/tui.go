@@ -97,6 +97,7 @@ type Model struct {
 	height              int
 	runs                []runState
 	results             []domain.RunResult // Trimmed results of finished runs, for the summary.
+	showAnalytics       bool               // The analytics popup is open.
 	selectedRun         int
 	runLogs             map[int][]logLine // Per-run log storage
 	maxLinesPerRun      int               // Max lines per individual run
@@ -201,6 +202,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "q":
 			m.quit = true
 			return m, tea.Quit
+		case "a":
+			m.mu.Lock()
+			m.showAnalytics = !m.showAnalytics
+			m.mu.Unlock()
+		case "esc":
+			m.mu.Lock()
+			m.showAnalytics = false
+			m.mu.Unlock()
 		case "up", "k":
 			m.mu.Lock()
 			if m.selectedRun > 0 {
@@ -271,8 +280,13 @@ func (m *Model) View() string {
 
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sidebar, mainPanel)
 	screen := lipgloss.JoinVertical(lipgloss.Left, body, footer)
+	rendered := styleScreen.Render(screen)
 
-	return styleScreen.Render(screen)
+	if m.showAnalytics {
+		popup := m.renderAnalytics(min(64, m.width-8))
+		rendered = overlayCenter(rendered, popup, m.width, m.height)
+	}
+	return rendered
 }
 
 func (m *Model) renderSidebar(width, height int) string {
@@ -469,16 +483,12 @@ func (m *Model) renderFooter(width int) string {
 	if m.finished {
 		stateStr = "Complete"
 	}
-	if m.finished && len(m.results) > 0 {
-		s := domain.Summarize(m.results)
-		stateStr += fmt.Sprintf("  ok %d  fail %d  avg %v  p95 %v",
-			s.Succeeded, s.Failed, s.Avg.Round(time.Microsecond), s.P95.Round(time.Microsecond))
-	}
 	leftSection := styleHelpText.Render(progressStr + " " + stateStr)
 
 	var helpItems []string
 	helpItems = append(helpItems, styleHelpKey.Render("↑/k")+styleHelpText.Render(" navigate"))
 	helpItems = append(helpItems, styleHelpKey.Render("pgup/pgdn")+styleHelpText.Render(" scroll"))
+	helpItems = append(helpItems, styleHelpKey.Render("a")+styleHelpText.Render(" analytics"))
 	helpItems = append(helpItems, styleHelpKey.Render("q")+styleHelpText.Render(" quit"))
 
 	rightSection := strings.Join(helpItems, "   ")
@@ -612,7 +622,7 @@ func sanitizeLogLine(line string) string {
 
 // trimResultForSummary keeps the fields the summary needs.
 func trimResultForSummary(r domain.RunResult) domain.RunResult {
-	return domain.RunResult{ID: r.ID, Success: r.Success, Duration: r.Duration}
+	return domain.RunResult{ID: r.ID, Success: r.Success, Duration: r.Duration, ExitCode: r.ExitCode}
 }
 
 func (w *tuiWriter) Write(p []byte) (int, error) {

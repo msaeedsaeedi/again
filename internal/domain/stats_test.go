@@ -53,3 +53,31 @@ func TestSummarizeSingleRun(t *testing.T) {
 		t.Errorf("counts wrong: %+v", got)
 	}
 }
+
+func TestPercentileNearestRank(t *testing.T) {
+	var results []RunResult
+	for i := 1; i <= 100; i++ {
+		results = append(results, RunResult{Duration: time.Duration(i) * time.Millisecond})
+	}
+	tests := []struct {
+		p    float64
+		want time.Duration
+	}{
+		{p: 50, want: 50 * time.Millisecond},
+		{p: 90, want: 90 * time.Millisecond},
+		{p: 95, want: 95 * time.Millisecond},
+		{p: 99, want: 99 * time.Millisecond},
+		{p: 100, want: 100 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		if got := Percentile(results, tt.p); got != tt.want {
+			t.Errorf("Percentile(%v) = %v, want %v", tt.p, got, tt.want)
+		}
+	}
+}
+
+func TestPercentileEmpty(t *testing.T) {
+	if got := Percentile(nil, 95); got != 0 {
+		t.Errorf("Percentile(nil) = %v, want 0", got)
+	}
+}
